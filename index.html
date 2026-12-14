@@ -113,6 +113,23 @@ body {
 /* The photo is shown at full width in a window (max 60% of the screen) that scrolls to keep the current row centred. */
 .chart-photo { position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-x pinch-zoom; user-select: none; }
 .chart-stage { position: relative; transition: transform .25s; }
+.chart-tools { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; }
+.chart-tools button { font: 700 16px var(--font-ui); border: 0; border-radius: 12px; min-width: 44px; height: 44px; padding: 0 14px; background: var(--chip); color: var(--fg); cursor: pointer; }
+.zoomctl { display: none; align-items: center; gap: 6px; margin-right: auto; }
+.zoomctl b { min-width: 36px; text-align: center; }
+/* Fullscreen: the photo gets the whole screen, zoomable, panned sideways; the controls sit below (portrait) or beside it (landscape). */
+#chartView[hidden] { display: none; }
+#chartView.full { position: fixed; inset: 0; z-index: 40; background: var(--bg); padding: 8px 12px; display: grid; grid-template-rows: 1fr auto auto auto; gap: 8px; }
+#chartView.full .chart-photo { min-height: 0; overflow-x: auto; }
+#chartView.full .chart-tools { margin-top: 0; }
+#chartView.full .chart-info { margin: 0; font-size: 14px; }
+#chartView.full .zoomctl { display: flex; }
+@media (orientation: landscape) {
+  #chartView.full { grid-template-columns: 1fr 210px; grid-template-rows: auto auto 1fr auto; }
+  #chartView.full .chart-photo { grid-row: 1 / 5; }
+  #chartView.full > :not(.chart-photo) { grid-column: 2; }
+  #chartView.full .chart-btns { flex-direction: column; }
+}
 .chart-stage img { display: block; width: 100%; pointer-events: none; }
 .chart-band { /* the huge shadow dims everything outside the current row */
   position: absolute; box-shadow: 0 0 0 200vmax rgba(0,0,0,.55); outline: 2px solid var(--ring); pointer-events: none;
@@ -185,6 +202,10 @@ body {
         <img id="chartImg" alt="Stitch chart">
         <div class="chart-band" id="chartBand"><i class="chart-start" id="chartStart"></i></div>
       </div>
+    </div>
+    <div class="chart-tools">
+      <span class="zoomctl"><button data-z="-1" aria-label="Zoom out">−</button><b id="chartZoom"></b><button data-z="1" aria-label="Zoom in">+</button></span>
+      <button id="chartFull"></button>
     </div>
     <div class="chart-info" id="chartInfo" role="status"></div>
     <div class="chart-btns"><button data-d="-1">◀ Back</button><button class="next" data-d="1">Next row ▶</button></div>
@@ -318,7 +339,7 @@ body {
   });
 
   // ---- chart: photo of a stitch chart, one row at a time, driven by one counter (default the first) ----
-  var CKEY = "stitch-chart-v1", chartUrl = "";
+  var CKEY = "stitch-chart-v1", chartUrl = "", ZOOMS = [1, 1.5, 2, 3, 4], cz = 0, lastK = -1, lastZ = -1;
   var cfg = { rows: 10, L: .05, T: .05, R: .95, B: .95, round: false, row1: "bottom", rsOdd: true, rsOnly: true, follow: 0 };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(CKEY) || "{}")); } catch (e) {}
   if (!(cfg.rows >= 1 && cfg.rows <= 99 && cfg.L >= 0 && cfg.R <= 1 && cfg.L + .05 <= cfg.R && cfg.T >= 0 && cfg.B <= 1 && cfg.T + .05 <= cfg.B)) {
@@ -371,11 +392,20 @@ body {
     var n = cfg.rows, c = state.counters[followIdx()].v, k = c % n + 1, rs = (k % 2 === 1) === cfg.rsOdd, rtl = cfg.round || rs;
     var h = (cfg.B - cfg.T) / n, y = cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h, st = chartBand.style;
     st.left = cfg.L * 100 + "%"; st.width = (cfg.R - cfg.L) * 100 + "%"; st.top = y * 100 + "%"; st.height = h * 100 + "%";
+    var full = chartView.classList.contains("full"), z = full ? ZOOMS[cz] : 1;
+    chartStage.style.width = z * 100 + "%";
+    document.getElementById("chartZoom").textContent = z + "×";
+    document.getElementById("chartFull").textContent = full ? "✕ Close" : "⤢ Fullscreen";
     var sH = chartStage.offsetHeight; // 0 while the tab is hidden or the photo is loading
     if (sH) {
-      var wH = Math.min(sH, Math.round(innerHeight * .6)), off = Math.min(Math.max(0, (y + h / 2) * sH - wH / 2), sH - wH);
-      chartPhoto.style.height = wH + "px";
+      var wH = full ? chartPhoto.clientHeight : Math.min(sH, Math.round(innerHeight * .6)), off = Math.min(Math.max(0, (y + h / 2) * sH - wH / 2), sH - wH);
+      chartPhoto.style.height = full ? "" : wH + "px";
       chartStage.style.transform = "translateY(" + -off + "px)";
+      if (full && (lastK !== k || lastZ !== z)) { // pan sideways to where this row starts being read
+        var sW = chartStage.offsetWidth, vw = chartPhoto.clientWidth, x = rtl ? cfg.R * sW - vw + 12 : cfg.L * sW - 12;
+        chartPhoto.scrollLeft = Math.min(Math.max(0, x), sW - vw);
+      }
+      lastK = k; lastZ = z;
     }
     chartStart.className = "chart-start " + (rtl ? "r" : "l");
     chartInfo.innerHTML = "<b>Row " + k + "</b> of " + n + (c >= n ? " · repeat " + (Math.floor(c / n) + 1) : "") +
@@ -393,15 +423,25 @@ body {
     var dy = e.clientY - sy;
     if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(e.clientX - sx)) bump(followIdx(), dy < 0 ? 1 : -1);
   });
+  function setFull(on) {
+    chartView.classList.toggle("full", on);
+    document.body.style.overflow = on ? "hidden" : "";
+    cz = 0; lastK = -1; chartPhoto.style.height = "";
+    renderChart();
+  }
   chartView.addEventListener("click", function (e) {
     var b = e.target.closest("button");
-    if (b) bump(followIdx(), +b.dataset.d);
+    if (!b) return;
+    if (b.id === "chartFull") setFull(!chartView.classList.contains("full"));
+    else if (b.dataset.z) { cz = Math.min(ZOOMS.length - 1, Math.max(0, cz + +b.dataset.z)); renderChart(); }
+    else bump(followIdx(), +b.dataset.d);
   });
   var counterView = document.getElementById("counterView"), tabs = document.getElementById("tabs");
   function setView(v) { // only hides/shows: counters and chart settings keep their state
     state.view = v === "chart" ? "chart" : "counter";
     counterView.hidden = state.view === "chart"; chartSec.hidden = state.view !== "chart";
     tabs.querySelectorAll(".tab").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === state.view)); });
+    if (state.view !== "chart") setFull(false);
     renderChart(); // sizes need the chart to be visible
     save();
   }
@@ -446,7 +486,7 @@ body {
   // ---- grid editor: drag two corner handles on the photo, magnifier loupe while dragging, fine nudges ----
   var ged = document.getElementById("ged"), gedStage = document.getElementById("gedStage"), gedImg = document.getElementById("gedImg"),
       gedRect = document.getElementById("gedRect"), gedLoupe = document.getElementById("gedLoupe"), gedTL = document.getElementById("gedTL"), gedBR = document.getElementById("gedBR");
-  var ZOOMS = [1, 1.5, 2, 3, 4], gz = 0, gsel = "TL", drag = null;
+  var gz = 0, gsel = "TL", drag = null;
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   function corner(k) { return k === "TL" ? [cfg.L, cfg.T] : [cfg.R, cfg.B]; }
 
