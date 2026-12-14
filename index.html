@@ -118,18 +118,25 @@ body {
 .chart-btns button { font: 700 18px var(--font-ui); border: 0; border-radius: 14px; padding: 16px; background: var(--chip); color: var(--fg); flex: 1; cursor: pointer; }
 .chart-btns button.next { background: var(--chip-on); color: var(--chip-on-fg); flex: 2; }
 .chart-btns button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.add + .add { margin-left: 0; }
+.tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.tab { flex: 1; font-size: 14px; padding: 8px 12px; }
 @media (prefers-reduced-motion: reduce) { .ball { transition: none; } }
 </style>
 
+<nav class="tabs" id="tabs">
+  <button class="chip tab" data-view="counter" aria-pressed="true">Counter</button>
+  <button class="chip tab" data-view="chart" aria-pressed="false">Knitting Chart</button>
+</nav>
+<div id="counterView">
 <div class="bar" id="bar">
   <button class="chip" data-step="1" aria-pressed="true" id="step1">+1</button>
   <button class="chip" data-step="5" aria-pressed="false" id="step5">+5</button>
   <button class="chip" data-step="10" aria-pressed="false" id="step10">+10</button>
-  <button class="add" id="chartBtn" title="Show or hide the chart">chart</button>
   <button class="add" id="addBtn" title="Add a counter">+ ball</button>
 </div>
 <div class="row" id="row"></div>
+<div class="hint">space = count · shift+space = undo · ←/→ switch · 1 5 0 = step</div>
+</div>
 <section id="chart" hidden>
   <details id="chartSetup" open>
     <summary>Chart setup</summary>
@@ -156,7 +163,6 @@ body {
     <div class="chart-btns"><button data-d="-1">◀ Back</button><button class="next" data-d="1">Next row ▶</button></div>
   </div>
 </section>
-<div class="hint">space = count · shift+space = undo · ←/→ switch · 1 5 0 = step</div>
 
 <script>
 (function () {
@@ -343,7 +349,17 @@ body {
     var b = e.target.closest("button");
     if (b) bump(followIdx(), +b.dataset.d);
   });
-  document.getElementById("chartBtn").addEventListener("click", function () { chartSec.hidden = !chartSec.hidden; });
+  var counterView = document.getElementById("counterView"), tabs = document.getElementById("tabs");
+  function setView(v) { // only hides/shows: counters and chart settings keep their state
+    state.view = v === "chart" ? "chart" : "counter";
+    counterView.hidden = state.view === "chart"; chartSec.hidden = state.view !== "chart";
+    tabs.querySelectorAll(".tab").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.view === state.view)); });
+    save();
+  }
+  tabs.addEventListener("click", function (e) {
+    var b = e.target.closest(".tab");
+    if (b) setView(b.dataset.view);
+  });
 
   chartSetup.addEventListener("input", function (e) {
     var t = e.target;
@@ -379,9 +395,10 @@ body {
   document.getElementById("chartRs").value = cfg.rsOdd ? "odd" : "even";
   document.getElementById("chartRsOnly").checked = cfg.rsOnly;
   idb("readonly", function (s) { return s.get("photo"); }).then(function (b) {
-    if (b && !chartUrl) { showPhoto(b); chartSec.hidden = false; chartSetup.open = false; } // !chartUrl: don't overwrite a photo picked meanwhile
+    if (b && !chartUrl) { showPhoto(b); chartSetup.open = false; } // !chartUrl: don't overwrite a photo picked meanwhile
   }, function () {});
 
+  setView(state.view);
   render();
 })();
 </script>
