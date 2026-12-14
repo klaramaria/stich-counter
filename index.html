@@ -21,6 +21,7 @@
   --c0: #f4a6c0; --c1: #9fd8c0; --c2: #f6d98b; --c3: #c3b1f0; --c4: #9ccbf0;
   --font-num: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
   --font-ui: "Nunito", system-ui, sans-serif;
+  --ball: 64px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -50,10 +51,10 @@ body {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
-.counter { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+.counter { width: var(--ball); display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
 .ball {
   --c: var(--c0);
-  width: 64px; height: 64px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+  width: var(--ball); height: var(--ball); border-radius: 50%; border: 0; cursor: pointer; padding: 0;
   color: var(--ink); font: 600 24px/1 var(--font-num); font-variant-numeric: tabular-nums;
   background:
     radial-gradient(circle at 32% 26%, rgba(255,255,255,.65), rgba(255,255,255,0) 38%),
@@ -73,7 +74,7 @@ body {
 .counter.active .ball { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ring), 0 2px 0 rgba(0,0,0,.08); }
 .ball.bump { transform: scale(1.1); }
 .label {
-  width: 64px; border: 0; background: transparent; color: var(--muted); text-align: center;
+  width: var(--ball); border: 0; background: transparent; color: var(--muted); text-align: center;
   font: 700 11px/1.2 var(--font-ui); padding: 1px 0; border-radius: 4px;
 }
 .label:hover, .label:focus { background: var(--chip); color: var(--fg); }
@@ -84,6 +85,21 @@ body {
   font: 700 11px/1 var(--font-ui); cursor: pointer; padding: 0;
 }
 .hint { font-size: 10px; color: var(--muted); margin-top: 6px; }
+/* Phones: bigger touch targets, tools always visible (no hover on touch), keyboard hint hidden. */
+@media (pointer: coarse), (max-width: 600px) {
+  :root { --ball: 88px; }
+  body { padding-block: 16px; }
+  .bar { gap: 8px; margin-bottom: 16px; }
+  .chip, .add { font-size: 16px; padding: 10px 16px; }
+  .row { gap: 16px 12px; }
+  .ball { font-size: 34px; }
+  .ball.big { font-size: 27px; }
+  .ball.huge { font-size: 21px; }
+  .label { font-size: 14px; padding: 4px 0; }
+  .tools { height: 32px; gap: 2px; opacity: 1; }
+  .tool { width: 28px; height: 32px; font-size: 16px; }
+  .hint { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .ball { transition: none; } }
 </style>
 
