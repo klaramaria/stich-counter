@@ -90,7 +90,7 @@ body {
   :root { --ball: 88px; }
   body { padding-block: 16px; }
   .bar { gap: 8px; margin-bottom: 16px; }
-  .chip, .add { font-size: 16px; padding: 10px 16px; }
+  .chip, .add { font-size: 16px; padding: 10px 12px; }
   .row { gap: 16px 12px; }
   .ball { font-size: 34px; }
   .ball.big { font-size: 27px; }
@@ -106,7 +106,7 @@ body {
 #chartSetup label { display: inline-block; margin: 4px 10px 4px 0; }
 #chartSetup input[type=number] { width: 52px; }
 #chartSetup input[type=range] { width: 110px; vertical-align: middle; }
-.chart-photo { position: relative; overflow: hidden; border-radius: 10px; touch-action: none; user-select: none; }
+.chart-photo { position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-x pinch-zoom; user-select: none; }
 .chart-photo img { display: block; width: 100%; pointer-events: none; }
 .chart-band { /* the huge shadow dims everything outside the current row */
   position: absolute; box-shadow: 0 0 0 200vmax rgba(0,0,0,.55); outline: 2px solid var(--ring); pointer-events: none;
@@ -114,7 +114,7 @@ body {
 .chart-start { position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--ring); border: 2px solid #fff; }
 .chart-start.r { right: -7px; } .chart-start.l { left: -7px; }
 .chart-info { margin: 10px 0; line-height: 1.4; font-size: 15px; }
-.chart-btns { display: flex; gap: 8px; }
+.chart-btns { display: flex; gap: 8px; position: sticky; bottom: 8px; } /* stay reachable while the photo scrolls */
 .chart-btns button { font: 700 18px var(--font-ui); border: 0; border-radius: 14px; padding: 16px; background: var(--chip); color: var(--fg); flex: 1; cursor: pointer; }
 .chart-btns button.next { background: var(--chip-on); color: var(--chip-on-fg); flex: 2; }
 .chart-btns button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -134,7 +134,8 @@ body {
   <details id="chartSetup" open>
     <summary>Chart setup</summary>
     <input type="file" accept="image/*" id="chartFile" aria-label="Chart photo"><br>
-    <label>rows <input type="number" id="chartRows" min="1" max="99"></label><br>
+    <label>rows <input type="number" id="chartRows" min="1" max="99"></label>
+    <label>follows <select id="chartFollow"></select></label><br>
     <label>left <input type="range" data-edge="L" min="0" max="100" step="0.5"></label>
     <label>top <input type="range" data-edge="T" min="0" max="100" step="0.5"></label>
     <label>right <input type="range" data-edge="R" min="0" max="100" step="0.5"></label>
@@ -144,7 +145,16 @@ body {
     <label>RS rows are <select id="chartRs"><option value="odd">odd</option><option value="even">even</option></select></label>
     <label><input type="checkbox" id="chartRsOnly"> chart shows RS view only</label>
   </details>
-  <div id="chartView"></div>
+  <p class="chart-info" id="chartMsg" role="alert"></p>
+  <p class="chart-info" id="chartEmpty">Pick a photo of your chart.</p>
+  <div id="chartView" hidden>
+    <div class="chart-photo" id="chartPhoto">
+      <img id="chartImg" alt="Stitch chart">
+      <div class="chart-band" id="chartBand"><i class="chart-start" id="chartStart"></i></div>
+    </div>
+    <div class="chart-info" id="chartInfo" role="status"></div>
+    <div class="chart-btns"><button data-d="-1">◀ Back</button><button class="next" data-d="1">Next row ▶</button></div>
+  </div>
 </section>
 <div class="hint">space = count · shift+space = undo · ←/→ switch · 1 5 0 = step</div>
 
@@ -179,7 +189,7 @@ body {
       var label = document.createElement("input");
       label.className = "label"; label.id = "label" + i; label.value = c.label;
       label.maxLength = 10; label.setAttribute("aria-label", "Counter name");
-      label.addEventListener("input", function () { c.label = label.value; save(); });
+      label.addEventListener("input", function () { c.label = label.value; save(); fillFollow(); });
       label.addEventListener("focus", function () { setActive(i, true); });
       label.addEventListener("keydown", function (e) { if (e.key === "Enter") label.blur(); });
 
@@ -188,7 +198,7 @@ body {
       tools.appendChild(tool("−", "Step back", function () { bump(i, -state.step); }));
       tools.appendChild(tool("↺", "Reset to 0", function () { c.v = 0; save(); render(); }));
       if (state.counters.length > 1) tools.appendChild(tool("×", "Remove", function () {
-        state.counters.splice(i, 1); if (state.active >= i && state.active > 0) state.active--; save(); render();
+        state.counters.splice(i, 1); followRemoved(i); if (state.active >= i && state.active > 0) state.active--; save(); render();
       }));
 
       wrap.appendChild(ball); wrap.appendChild(label); wrap.appendChild(tools);
@@ -198,6 +208,7 @@ body {
       document.getElementById("step" + s).setAttribute("aria-pressed", String(state.step === +s));
     });
     document.getElementById("addBtn").hidden = state.counters.length >= MAX;
+    fillFollow();
     renderChart();
   }
 
@@ -241,7 +252,7 @@ body {
 
   function typing(e) {
     var t = e.target;
-    return t && t.tagName === "INPUT";
+    return t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
   }
   window.addEventListener("keydown", function (e) {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -259,11 +270,34 @@ body {
     if (e.code === "Space" && !typing(e)) e.preventDefault();
   });
 
-  // ---- chart: photo of a stitch chart, one row at a time, driven by the first ("rows") counter ----
+  // ---- chart: photo of a stitch chart, one row at a time, driven by one counter (default the first) ----
   var CKEY = "stitch-chart-v1", chartUrl = "";
-  var cfg = { rows: 10, L: .05, T: .05, R: .95, B: .95, round: false, row1: "bottom", rsOdd: true, rsOnly: true };
+  var cfg = { rows: 10, L: .05, T: .05, R: .95, B: .95, round: false, row1: "bottom", rsOdd: true, rsOnly: true, follow: 0 };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(CKEY) || "{}")); } catch (e) {}
-  var chartSec = document.getElementById("chart"), chartSetup = document.getElementById("chartSetup"), chartView = document.getElementById("chartView");
+  if (!(cfg.rows >= 1 && cfg.rows <= 99 && cfg.L >= 0 && cfg.R <= 1 && cfg.L + .05 <= cfg.R && cfg.T >= 0 && cfg.B <= 1 && cfg.T + .05 <= cfg.B)) {
+    Object.assign(cfg, { rows: 10, L: .05, T: .05, R: .95, B: .95 }); // corrupt or hand-edited settings
+  }
+  cfg.rows = Math.floor(cfg.rows);
+  var chartSec = document.getElementById("chart"), chartSetup = document.getElementById("chartSetup"), chartView = document.getElementById("chartView"),
+      chartEmpty = document.getElementById("chartEmpty"), chartMsg = document.getElementById("chartMsg"), chartImg = document.getElementById("chartImg"),
+      chartBand = document.getElementById("chartBand"), chartStart = document.getElementById("chartStart"), chartInfo = document.getElementById("chartInfo"),
+      chartPhoto = document.getElementById("chartPhoto"), chartFollow = document.getElementById("chartFollow");
+
+  function saveCfg() { try { localStorage.setItem(CKEY, JSON.stringify(cfg)); } catch (e) {} }
+  function followIdx() { return Math.min(Math.max(0, Math.floor(+cfg.follow) || 0), state.counters.length - 1); }
+  function followRemoved(i) { // keep the chart on the same counter when another one is removed
+    if (i < cfg.follow) cfg.follow--; else if (i === cfg.follow) cfg.follow = 0;
+    saveCfg();
+  }
+  function fillFollow() {
+    chartFollow.innerHTML = "";
+    state.counters.forEach(function (c, i) {
+      var o = document.createElement("option");
+      o.value = i; o.textContent = c.label || "counter " + (i + 1);
+      chartFollow.appendChild(o);
+    });
+    chartFollow.value = followIdx();
+  }
 
   function idb(mode, fn) { // the photo is too big for localStorage
     return new Promise(function (res, rej) {
@@ -279,54 +313,63 @@ body {
   function showPhoto(blob) {
     if (chartUrl) URL.revokeObjectURL(chartUrl);
     chartUrl = URL.createObjectURL(blob);
+    chartImg.src = chartUrl; // set once; renderChart() only moves the highlight
     renderChart();
   }
 
   function renderChart() {
-    if (!chartUrl) { chartView.textContent = "Pick a photo of your chart."; return; }
-    var n = cfg.rows, c = state.counters[0].v, k = c % n + 1, rs = (k % 2 === 1) === cfg.rsOdd, rtl = cfg.round || rs;
-    var h = (cfg.B - cfg.T) / n, y = cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h;
-    chartView.innerHTML =
-      '<div class="chart-photo"><img src="' + chartUrl + '" alt="Stitch chart">' +
-      '<div class="chart-band" style="left:' + cfg.L * 100 + '%;width:' + (cfg.R - cfg.L) * 100 + '%;top:' + y * 100 + '%;height:' + h * 100 + '%">' +
-      '<i class="chart-start ' + (rtl ? "r" : "l") + '"></i></div></div>' +
-      '<div class="chart-info" role="status"><b>Row ' + k + '</b> of ' + n + (c >= n ? " · repeat " + (Math.floor(c / n) + 1) : "") +
+    chartView.hidden = !chartUrl; chartEmpty.hidden = !!chartUrl;
+    if (!chartUrl) return;
+    var n = cfg.rows, c = state.counters[followIdx()].v, k = c % n + 1, rs = (k % 2 === 1) === cfg.rsOdd, rtl = cfg.round || rs;
+    var h = (cfg.B - cfg.T) / n, y = cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h, st = chartBand.style;
+    st.left = cfg.L * 100 + "%"; st.width = (cfg.R - cfg.L) * 100 + "%"; st.top = y * 100 + "%"; st.height = h * 100 + "%";
+    chartStart.className = "chart-start " + (rtl ? "r" : "l");
+    chartInfo.innerHTML = "<b>Row " + k + "</b> of " + n + (c >= n ? " · repeat " + (Math.floor(c / n) + 1) : "") +
       (cfg.round ? "" : " · " + (rs ? "RS" : "WS")) + " · <b style='font-size:20px'>" + (rtl ? "← right to left" : "left to right →") + "</b>" +
-      (!cfg.round && !rs && cfg.rsOnly ? "<br><small>WS row: the chart shows the RS view, so knit symbols are purled and vice versa</small>" : "") + "</div>" +
-      '<div class="chart-btns"><button data-d="-1">◀ Back</button><button class="next" data-d="1">Next row ▶</button></div>';
-    // charts are read bottom-up, so swiping up = next row
-    var photo = chartView.firstChild, y0 = 0, x0 = 0;
-    photo.addEventListener("pointerdown", function (e) { x0 = e.clientX; y0 = e.clientY; });
-    photo.addEventListener("pointerup", function (e) {
-      var dy = e.clientY - y0;
-      if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(e.clientX - x0)) bump(0, dy < 0 ? 1 : -1);
-    });
+      (!cfg.round && !rs && cfg.rsOnly ? "<br><small>WS row: the chart shows the RS view, so knit symbols are purled and vice versa</small>" : "");
   }
 
+  // swipe up = next row (charts are read bottom-up); only counts if the press started on the photo
+  var sx = 0, sy = 0, swiping = false;
+  chartPhoto.addEventListener("pointerdown", function (e) { sx = e.clientX; sy = e.clientY; swiping = true; });
+  chartPhoto.addEventListener("pointercancel", function () { swiping = false; }); // e.g. a pinch-zoom took over
+  chartPhoto.addEventListener("pointerup", function (e) {
+    if (!swiping) return;
+    swiping = false;
+    var dy = e.clientY - sy;
+    if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(e.clientX - sx)) bump(followIdx(), dy < 0 ? 1 : -1);
+  });
   chartView.addEventListener("click", function (e) {
     var b = e.target.closest("button");
-    if (b) bump(0, +b.dataset.d);
+    if (b) bump(followIdx(), +b.dataset.d);
   });
   document.getElementById("chartBtn").addEventListener("click", function () { chartSec.hidden = !chartSec.hidden; });
+
   chartSetup.addEventListener("input", function (e) {
     var t = e.target;
     if (t.id === "chartFile") {
       var f = t.files[0];
       if (f) {
         showPhoto(f);
+        chartMsg.textContent = "";
         idb("readwrite", function (s) { return s.put(f, "photo"); }).then(function () {
           if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // keep Safari from evicting it
-        }, function () {});
+        }, function () { chartMsg.textContent = "Couldn't save the photo on this device, it will be gone after a reload."; });
       }
       return;
     }
-    if (t.dataset.edge) cfg[t.dataset.edge] = t.value / 100;
-    else if (t.id === "chartRows") cfg.rows = Math.max(1, +t.value || 1);
+    if (t.dataset.edge) { // keep left < right and top < bottom
+      var v = t.value / 100, e0 = t.dataset.edge;
+      cfg[e0] = e0 === "L" ? Math.min(v, cfg.R - .05) : e0 === "R" ? Math.max(v, cfg.L + .05) : e0 === "T" ? Math.min(v, cfg.B - .05) : Math.max(v, cfg.T + .05);
+      t.value = cfg[e0] * 100;
+    }
+    else if (t.id === "chartRows") cfg.rows = Math.min(99, Math.max(1, Math.floor(+t.value) || 1));
+    else if (t.id === "chartFollow") cfg.follow = +t.value;
     else if (t.id === "chartRound") cfg.round = t.checked;
     else if (t.id === "chartRow1") cfg.row1 = t.value;
     else if (t.id === "chartRs") cfg.rsOdd = t.value === "odd";
     else if (t.id === "chartRsOnly") cfg.rsOnly = t.checked;
-    try { localStorage.setItem(CKEY, JSON.stringify(cfg)); } catch (e2) {}
+    saveCfg();
     renderChart();
   });
   document.getElementById("chartRows").value = cfg.rows;
@@ -336,7 +379,7 @@ body {
   document.getElementById("chartRs").value = cfg.rsOdd ? "odd" : "even";
   document.getElementById("chartRsOnly").checked = cfg.rsOnly;
   idb("readonly", function (s) { return s.get("photo"); }).then(function (b) {
-    if (b) { showPhoto(b); chartSec.hidden = false; chartSetup.open = false; }
+    if (b && !chartUrl) { showPhoto(b); chartSec.hidden = false; chartSetup.open = false; } // !chartUrl: don't overwrite a photo picked meanwhile
   }, function () {});
 
   render();
