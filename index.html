@@ -106,7 +106,7 @@ body {
 #chartSetup label { display: inline-block; margin: 4px 10px 4px 0; }
 #chartSetup input[type=number] { width: 52px; }
 #chartSetup input[type=range] { width: 110px; vertical-align: middle; }
-.chart-photo { position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-x pinch-zoom; user-select: none; }
+.chart-photo { width: min(100%, calc((100vh - 260px) * var(--ar, 1))); width: min(100%, calc((100svh - 260px) * var(--ar, 1))); margin: 0 auto; position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-x pinch-zoom; user-select: none; }
 .chart-photo img { display: block; width: 100%; pointer-events: none; }
 .chart-band { /* the huge shadow dims everything outside the current row */
   position: absolute; box-shadow: 0 0 0 200vmax rgba(0,0,0,.55); outline: 2px solid var(--ring); pointer-events: none;
@@ -114,7 +114,8 @@ body {
 .chart-start { position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--ring); border: 2px solid #fff; }
 .chart-start.r { right: -7px; } .chart-start.l { left: -7px; }
 .chart-info { margin: 10px 0; line-height: 1.4; font-size: 15px; }
-.chart-btns { display: flex; gap: 8px; position: sticky; bottom: 8px; } /* stay reachable while the photo scrolls */
+.chart-btns { display: flex; gap: 8px; }
+.chart-grid { position: absolute; border: 2px dashed var(--ring); pointer-events: none; display: none; } /* grid edges, only while setting up */
 .chart-btns button { font: 700 18px var(--font-ui); border: 0; border-radius: 14px; padding: 16px; background: var(--chip); color: var(--fg); flex: 1; cursor: pointer; }
 .chart-btns button.next { background: var(--chip-on); color: var(--chip-on-fg); flex: 2; }
 .chart-btns button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -158,6 +159,7 @@ body {
     <div class="chart-photo" id="chartPhoto">
       <img id="chartImg" alt="Stitch chart">
       <div class="chart-band" id="chartBand"><i class="chart-start" id="chartStart"></i></div>
+      <div class="chart-grid" id="chartGrid"></div>
     </div>
     <div class="chart-info" id="chartInfo" role="status"></div>
     <div class="chart-btns"><button data-d="-1">◀ Back</button><button class="next" data-d="1">Next row ▶</button></div>
@@ -287,7 +289,7 @@ body {
   var chartSec = document.getElementById("chart"), chartSetup = document.getElementById("chartSetup"), chartView = document.getElementById("chartView"),
       chartEmpty = document.getElementById("chartEmpty"), chartMsg = document.getElementById("chartMsg"), chartImg = document.getElementById("chartImg"),
       chartBand = document.getElementById("chartBand"), chartStart = document.getElementById("chartStart"), chartInfo = document.getElementById("chartInfo"),
-      chartPhoto = document.getElementById("chartPhoto"), chartFollow = document.getElementById("chartFollow");
+      chartPhoto = document.getElementById("chartPhoto"), chartGrid = document.getElementById("chartGrid"), chartFollow = document.getElementById("chartFollow");
 
   function saveCfg() { try { localStorage.setItem(CKEY, JSON.stringify(cfg)); } catch (e) {} }
   function followIdx() { return Math.min(Math.max(0, Math.floor(+cfg.follow) || 0), state.counters.length - 1); }
@@ -319,6 +321,7 @@ body {
   function showPhoto(blob) {
     if (chartUrl) URL.revokeObjectURL(chartUrl);
     chartUrl = URL.createObjectURL(blob);
+    chartImg.onload = function () { chartPhoto.style.setProperty("--ar", chartImg.naturalWidth / chartImg.naturalHeight); };
     chartImg.src = chartUrl; // set once; renderChart() only moves the highlight
     renderChart();
   }
@@ -329,6 +332,9 @@ body {
     var n = cfg.rows, c = state.counters[followIdx()].v, k = c % n + 1, rs = (k % 2 === 1) === cfg.rsOdd, rtl = cfg.round || rs;
     var h = (cfg.B - cfg.T) / n, y = cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h, st = chartBand.style;
     st.left = cfg.L * 100 + "%"; st.width = (cfg.R - cfg.L) * 100 + "%"; st.top = y * 100 + "%"; st.height = h * 100 + "%";
+    var gs = chartGrid.style;
+    gs.display = chartSetup.open ? "block" : "none";
+    gs.left = cfg.L * 100 + "%"; gs.width = (cfg.R - cfg.L) * 100 + "%"; gs.top = cfg.T * 100 + "%"; gs.height = (cfg.B - cfg.T) * 100 + "%";
     chartStart.className = "chart-start " + (rtl ? "r" : "l");
     chartInfo.innerHTML = "<b>Row " + k + "</b> of " + n + (c >= n ? " · repeat " + (Math.floor(c / n) + 1) : "") +
       (cfg.round ? "" : " · " + (rs ? "RS" : "WS")) + " · <b style='font-size:20px'>" + (rtl ? "← right to left" : "left to right →") + "</b>" +
@@ -388,6 +394,7 @@ body {
     saveCfg();
     renderChart();
   });
+  chartSetup.addEventListener("toggle", renderChart);
   document.getElementById("chartRows").value = cfg.rows;
   chartSetup.querySelectorAll("[data-edge]").forEach(function (el) { el.value = cfg[el.dataset.edge] * 100; });
   document.getElementById("chartRound").checked = cfg.round;
