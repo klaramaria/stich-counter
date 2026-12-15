@@ -26,4 +26,23 @@ near(r.y, 0); near(readRow(Object.assign({}, base, { row1: "top" }), 3).y, .3);
 r = readRow(Object.assign({}, base, { T: .1, B: .6, rows: 5 }), 0); // grid inside the photo
 near(r.h, .1); near(r.y, .5);
 
+// ---- fixCfg ----
+var fixCfg = require("./chart-rules.js").fixCfg;
+var ok = fixCfg(Object.assign({}, base, { L: .05, R: .95, B: .95, T: .05 }));
+assert.deepStrictEqual([ok.rows, ok.L, ok.T, ok.R, ok.B], [10, .05, .05, .95, .95]); // valid settings untouched
+
+var bad = fixCfg({ rows: "abc", L: "x", T: null, R: NaN, B: undefined, round: "yes", row1: "side", rsOdd: 0, follow: -3 });
+assert.deepStrictEqual([bad.rows, bad.L, bad.T, bad.R, bad.B], [10, .05, .05, .95, .95]); // garbage -> defaults
+assert.deepStrictEqual([bad.round, bad.row1, bad.rsOdd, bad.follow], [false, "bottom", true, 0]);
+
+assert.strictEqual(fixCfg({ rows: 0 }).rows, 1); assert.strictEqual(fixCfg({ rows: 500 }).rows, 99); assert.strictEqual(fixCfg({ rows: 7.9 }).rows, 7);
+
+var d = fixCfg({ L: .9, R: .95 }, undefined); // top-left dragged too far: it yields, right edge stays
+near(d.R, .95); near(d.L, .9);
+d = fixCfg({ L: .93, R: .95 }); near(d.R, .95); near(d.L, .9);
+d = fixCfg({ L: .5, R: .5, T: .5, B: .5 }, "BR"); // bottom-right dragged back: it yields, left/top stay
+near(d.L, .5); near(d.R, .55); near(d.T, .5); near(d.B, .55);
+d = fixCfg({ L: .98, R: 1.5 }, "BR"); near(d.R, 1); near(d.L, .95); // no room to the right: pushes left
+d = fixCfg({ L: -1, R: .01 }); near(d.L, 0); near(d.R, .05);
+
 console.log("chart-rules: all passed");

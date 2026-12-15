@@ -9,4 +9,27 @@ function readRow(cfg, v) {
     y: cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h, h: h
   };
 }
-if (typeof module !== "undefined") module.exports = { readRow: readRow };
+
+// fixCfg(cfg, moved): the one place that knows what a valid chart setting is. Fixes cfg in place.
+// moved = "BR" when the bottom-right corner is being dragged, so that one yields at the minimum gap; otherwise top-left yields.
+var CFG_MIN_GAP = .05;
+function fixCfg(c, moved) {
+  var cl = function (v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }, n = Math.floor(+c.rows);
+  c.rows = isFinite(n) ? cl(n, 1, 99) : 10;
+  [["L", .05], ["T", .05], ["R", .95], ["B", .95]].forEach(function (d) {
+    c[d[0]] = typeof c[d[0]] === "number" && isFinite(c[d[0]]) ? cl(c[d[0]], 0, 1) : d[1];
+  });
+  [["L", "R"], ["T", "B"]].forEach(function (p) {
+    var lo = p[0], hi = p[1];
+    if (c[hi] - c[lo] < CFG_MIN_GAP - 1e-9) {
+      if (moved === "BR") c[hi] = c[lo] + CFG_MIN_GAP; else c[lo] = c[hi] - CFG_MIN_GAP;
+      if (c[hi] > 1) { c[hi] = 1; c[lo] = 1 - CFG_MIN_GAP; }
+      if (c[lo] < 0) { c[lo] = 0; c[hi] = CFG_MIN_GAP; }
+    }
+  });
+  c.round = c.round === true; c.rsOdd = c.rsOdd !== false; c.rsOnly = c.rsOnly !== false;
+  c.row1 = c.row1 === "top" ? "top" : "bottom";
+  c.follow = Math.max(0, Math.floor(+c.follow) || 0);
+  return c;
+}
+if (typeof module !== "undefined") module.exports = { readRow: readRow, fixCfg: fixCfg };
