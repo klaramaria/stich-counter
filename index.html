@@ -226,6 +226,7 @@ body {
   </div>
 </section>
 
+<script src="chart-rules.js"></script>
 <script>
 (function () {
   var KEY = "stitch-counter-v1", MAX = 6;
@@ -389,8 +390,7 @@ body {
   function renderChart() {
     chartView.hidden = !chartUrl; chartEmpty.hidden = !!chartUrl;
     if (!chartUrl) return;
-    var n = cfg.rows, c = state.counters[followIdx()].v, k = c % n + 1, rs = (k % 2 === 1) === cfg.rsOdd, rtl = cfg.round || rs;
-    var h = (cfg.B - cfg.T) / n, y = cfg.T + (cfg.row1 === "bottom" ? n - k : k - 1) * h, st = chartBand.style;
+    var n = cfg.rows, rr = readRow(cfg, state.counters[followIdx()].v), k = rr.k, rs = rr.rs, rtl = rr.rtl, h = rr.h, y = rr.y, st = chartBand.style;
     st.left = cfg.L * 100 + "%"; st.width = (cfg.R - cfg.L) * 100 + "%"; st.top = y * 100 + "%"; st.height = h * 100 + "%";
     var full = chartView.classList.contains("full"), z = full ? ZOOMS[cz] : 1;
     chartStage.style.width = z * 100 + "%";
@@ -408,7 +408,7 @@ body {
       lastK = k; lastZ = z;
     }
     chartStart.className = "chart-start " + (rtl ? "r" : "l");
-    chartInfo.innerHTML = "<b>Row " + k + "</b> of " + n + (c >= n ? " · repeat " + (Math.floor(c / n) + 1) : "") +
+    chartInfo.innerHTML = "<b>Row " + k + "</b> of " + n + (rr.repeat > 1 ? " · repeat " + rr.repeat : "") +
       (cfg.round ? "" : " · " + (rs ? "RS" : "WS")) + " · <b style='font-size:20px'>" + (rtl ? "← right to left" : "left to right →") + "</b>" +
       (!cfg.round && !rs && cfg.rsOnly ? "<br><small>WS row: the chart shows the RS view, so knit symbols are purled and vice versa</small>" : "");
   }
